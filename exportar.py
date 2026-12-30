@@ -29,21 +29,33 @@ def corto(casa,n):
     if len(p[0])>=5: return p[0][:9]
     return (' '.join(p))[:8].strip()+'.'
 def corta(t,n): return t if len(t)<=n else t[:n].rsplit(' ',1)[0].rstrip(' ,;:')+'…' if n else ''
-def limpia(t): # fuera cualquier frase que hable del correo de Bruno
-    fr=re.split(r'(?<=[.;])\s+(?=[A-ZÁÉÍÓÚ¿])',t or ''); return ' '.join(f for f in fr if not re.search(r'\bcorreos?\b|\bgmail\b|@',f,re.I)).strip()
-FE=re.compile(r'\d{4}-\d\d-\d\d$'); HO=re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?([+-]\d\d:\d\d|Z)$')
+PRIV=re.compile(r'\b(bruno|correos?|e-?mails?|gmail|hotmail|outlook|bolet[ií]n|newsletter|remitente|puj[eé]|pujado|(mi|tu|su) puja|puja máxima|tu máximo|seg[uú]n el aviso|suscripci[oó]n)\b|@',re.I)
+def dia(f):
+    try: return D.date.fromisoformat(f) if len(f)==10 else None
+    except (TypeError,ValueError): return None
+FUERA=[]
+def limpia(t): # fuera cualquier frase que hable de Bruno, de su correo o de sus pujas
+    fr=re.split(r'(?<=[.;])\s+(?=[A-ZÁÉÍÓÚ¿])',t or ''); return ' '.join(f for f in fr if not PRIV.search(f)).strip()
+HO=re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?([+-]\d\d:\d\d|Z)$')
 def main(fa,fh,fm,fc,sal):
     casas=json.load(open(fc,encoding='utf-8')); hoy=(D.date.today()-D.timedelta(days=1)).isoformat(); ag=[]
     for i,d in docs(fa):
-        if not FE.match(d.get('ini') or '') or (d.get('fin') and not FE.match(d['fin'])) or (d.get('fin') or d['ini'])<hoy: continue
+        if not dia(d.get('ini')): FUERA.append('%s: fecha mal puesta (%s)'%(i,d.get('ini'))); continue
+        if d.get('fin') and (not dia(d['fin']) or d['fin']<d['ini']): FUERA.append('%s: sin fecha final, estaba mal (%s)'%(i,d['fin'])); d['fin']=''
+        if (d.get('fin') or d['ini'])<hoy: continue
+        if any(PRIV.search(str(d.get(c) or '')) for c in('titulo','lugar','nombre')): FUERA.append(i+': texto privado en el título, el lugar o el nombre'); continue
         casa=d.get('casa') or ''; n=(casas.get(casa) or d.get('nombre') or casa or 'Subasta').strip()
         x={'id':i,'casa':casa,'nombre':n,'corto':corto(casa,n)}
         for c in CAMPOS:
             v=d.get(c)
             if isinstance(v,str) and v.strip(): x[c]=re.sub(r'[|\s]+',' ',v).strip()
         if x.get('fin')==x['ini']: del x['fin']
-        if 'hora' in x and not HO.match(x['hora']): del x['hora']
-        if 'url' in x and not x['url'].startswith('https://'): del x['url']
+        if 'hora' in x:
+            m=re.match(r'(\d{4}-\d\d-\d\dT)(\d:.*)',x['hora']); x['hora']=m[1]+'0'+m[2] if m else x['hora']
+            if not HO.match(x['hora']) or abs((D.datetime.fromisoformat(x['hora'].replace('Z','+00:00')).date()-dia(x['ini'])).days)>1: FUERA.append('%s: hora quitada (%s)'%(i,x['hora'])); del x['hora']
+        if 'url' in x:
+            x['url']=re.sub(r'^http://','https://',x['url'])
+            if not x['url'].startswith('https://'): FUERA.append('%s: enlace quitado (%s)'%(i,x['url'])); del x['url']
         if 'notas' in x:
             x['notas']=limpia(x['notas'])
             if not x['notas']: del x['notas']
@@ -51,7 +63,8 @@ def main(fa,fh,fm,fc,sal):
     ag.sort(key=lambda x:(x['ini'],x['nombre'],x['id']))
     hz=[]
     for i,d in docs(fh):
-        if FE.match(d.get('fecha') or '') and d['fecha']>=hoy and str(d.get('url','')).startswith('https://'): hz.append({'id':i,**{k:str(d[k]) for k in('titulo','casa','fecha','salida','url') if d.get(k)}})
+        if any(PRIV.search(str(d.get(c) or '')) for c in('titulo','casa','salida')): FUERA.append(i+': hallazgo con texto privado'); continue
+        if dia(d.get('fecha')) and d['fecha']>=hoy and str(d.get('url','')).startswith('https://'): hz.append({'id':i,**{k:str(d[k]) for k in('titulo','casa','fecha','salida','url') if d.get(k)}})
     m=dict(docs(fm)); r={'app':'monetario-datos','v':1,'actualizado':D.datetime.now(D.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),'revisado':m.get('agenda',{}).get('actualizado',''),
        'cambio':{k:m['cambio'][k] for k in('fecha','USD','GBP','CHF') if k in m.get('cambio',{})},'agenda':ag,'hallazgos':sorted(hz,key=lambda x:x['fecha'])}
     if len(ag)<20: sys.exit('Solo %d subastas: no se publica, hay que mirarlo.'%len(ag))
@@ -61,6 +74,7 @@ def main(fa,fh,fm,fc,sal):
             if not a.get('notas'): a.pop('notas',None)
         t=json.dumps(r,ensure_ascii=False,separators=(',',':'))
         if len(t.encode())<48000: break
-    if re.search(r'gmail|bruferbo@|remitente|suscripc|"fuente"|"palabra"',t,re.I): sys.exit('Hay datos privados: no se publica.')
+    if re.search(r'"(fuente|palabra|origen)"',t) or PRIV.search(t): sys.exit('Hay datos privados: no se publica.')
     open(sal,'w',encoding='utf-8').write(t); print(len(ag),'subastas,',sum('hora' in a for a in ag),'con hora,',len(hz),'hallazgos,',len(t.encode()),'bytes')
+    for f in FUERA: print('OJO',f)
 if __name__=='__main__': main(*sys.argv[1:6])
