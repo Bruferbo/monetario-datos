@@ -34,7 +34,7 @@ def dia(f):
     try: return D.date.fromisoformat(f) if len(f)==10 else None
     except (TypeError,ValueError): return None
 FUERA=[]
-ESP=set('aureo-calico tauler-fau soler-y-llach ibercoin numismatica-pliego continental-subastas lamas-bolano sala-retiro bonanova-subastas casa-de-subastas-de-madrid lucernae monedalia coinsnb numismatica-prados jesus-vico cayon-subastas marti-hervera numismatica-iberica herrero-subastas silicua-coins'.split())
+ESP=set('aureo-calico tauler-fau soler-y-llach ibercoin numismatica-pliego continental-subastas lamas-bolano sala-retiro bonanova-subastas casa-de-subastas-de-madrid lucernae monedalia coinsnb numismatica-prados jesus-vico cayon-subastas marti-hervera numismatica-iberica herrero-subastas silicua-coins nemea'.split())
 SOLO=re.compile(r'^(?!.*(moned|\bcoins?\b|numism|antigu|mundo y)).*(filatel|philatel|sellos|billete|currency|banknote|paper money|medall|medals?\b|fichas|tokens?\b)',re.I)
 def limpia(t): # fuera cualquier frase que hable de Bruno, de su correo o de sus pujas
     fr=re.split(r'(?<=[.;])\s+(?=[A-ZÁÉÍÓÚ¿])',t or ''); return ' '.join(f for f in fr if not PRIV.search(f)).strip()
