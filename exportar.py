@@ -34,6 +34,8 @@ def dia(f):
     try: return D.date.fromisoformat(f) if len(f)==10 else None
     except (TypeError,ValueError): return None
 FUERA=[]
+ESP=set('aureo-calico tauler-fau soler-y-llach ibercoin numismatica-pliego continental-subastas lamas-bolano sala-retiro bonanova-subastas casa-de-subastas-de-madrid lucernae monedalia coinsnb numismatica-prados jesus-vico cayon-subastas marti-hervera numismatica-iberica herrero-subastas silicua-coins'.split())
+SOLO=re.compile(r'^(?!.*(moned|\bcoins?\b|numism|antigu|mundo y)).*(filatel|philatel|sellos|billete|currency|banknote|paper money|medall|medals?\b|fichas|tokens?\b)',re.I)
 def limpia(t): # fuera cualquier frase que hable de Bruno, de su correo o de sus pujas
     fr=re.split(r'(?<=[.;])\s+(?=[A-ZÁÉÍÓÚ¿])',t or ''); return ' '.join(f for f in fr if not PRIV.search(f)).strip()
 HO=re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?([+-]\d\d:\d\d|Z)$')
@@ -43,8 +45,11 @@ def main(fa,fh,fm,fc,sal):
         if not dia(d.get('ini')): FUERA.append('%s: fecha mal puesta (%s)'%(i,d.get('ini'))); continue
         if d.get('fin') and (not dia(d['fin']) or d['fin']<d['ini']): FUERA.append('%s: sin fecha final, estaba mal (%s)'%(i,d['fin'])); d['fin']=''
         if (d.get('fin') or d['ini'])<hoy: continue
+        if (d.get('tipo') or 'monedas')!='monedas': continue # Bruno solo quiere las de monedas
+        if not d.get('tipo') and SOLO.search(d.get('titulo') or ''): FUERA.append(i+': parece solo de sellos, billetes o medallas; ponle el campo tipo: sellos, billetes, medallas u otros (o monedas, si también lleva)')
         if any(PRIV.search(str(d.get(c) or '')) for c in('titulo','lugar','nombre')): FUERA.append(i+': texto privado en el título, el lugar o el nombre'); continue
         casa=d.get('casa') or ''; n=(casas.get(casa) or d.get('nombre') or casa or 'Subasta').strip()
+        if casa in ESP: d['region']='es' # a veces llegan marcadas como Europa
         x={'id':i,'casa':casa,'nombre':n,'corto':corto(casa,n)}
         for c in CAMPOS:
             v=d.get(c)
